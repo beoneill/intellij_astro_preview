@@ -60,4 +60,5 @@ releases; if one reports an API problem, fix it and bump `pluginVersion`. Bump `
 for every zip you install, so IntelliJ treats it as an update.
 
 The width switch needs invites_web's component page to accept `?only=phone` / `?only=desktop`;
-older versions of that page ignore it and show both.
+older versions of that page ignore it and show both. The panel also adds `?panel`, which
+shows only the examples, without the page's own list and headings.

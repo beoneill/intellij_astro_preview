@@ -54,15 +54,15 @@ class ComponentPathsTest {
     fun urls() {
         val c = ComponentPaths.componentFor("$root/src/components/invite/Envelope.astro")
         assertEquals(
-            "http://localhost:8788/admin/components/invite/Envelope",
+            "http://localhost:8788/admin/components/invite/Envelope?panel",
             ComponentPaths.previewUrl("http://localhost:8788/", c, Width.BOTH),
         )
         assertEquals(
-            "http://localhost:8788/admin/components/invite/Envelope?only=phone",
+            "http://localhost:8788/admin/components/invite/Envelope?panel&only=phone",
             ComponentPaths.previewUrl("http://localhost:8788", c, Width.PHONE),
         )
         assertEquals(
-            "http://localhost:8788/admin/components",
+            "http://localhost:8788/admin/components?panel",
             ComponentPaths.previewUrl("http://localhost:8788", null, Width.BOTH),
         )
     }

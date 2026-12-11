@@ -48,7 +48,8 @@ object ComponentPaths {
     fun previewUrl(baseUrl: String, component: Component?, width: Width): String {
         val base = baseUrl.trimEnd('/') + "/admin/components"
         val page = if (component == null) base else "$base/${component.path}"
-        return if (width == Width.BOTH) page else "$page?only=${width.query}"
+        // ?panel: just the examples, without the page's own list and headings.
+        return if (width == Width.BOTH) "$page?panel" else "$page?panel&only=${width.query}"
     }
 
     enum class Width(val query: String, val label: String) {
