@@ -1,0 +1,26 @@
+# Builds the plugin zip on every push and pull request, runs the tests, and checks the plugin
+# against recent IntelliJ releases. The zip is attached to the run as "plugin-zip".
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew test buildPlugin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin-zip
+          path: build/distributions/*.zip
+      - run: ./gradlew verifyPlugin
