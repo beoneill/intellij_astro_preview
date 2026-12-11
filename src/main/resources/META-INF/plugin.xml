@@ -1,0 +1,23 @@
+<idea-plugin>
+    <id>com.confettifolk.astro-preview</id>
+    <name>Astro Component Preview</name>
+    <vendor>Confetti Folk</vendor>
+    <description><![CDATA[
+    Shows a live preview of the Astro component open in the editor, in a panel beside it.
+    <p>
+    The panel uses IntelliJ's built-in browser to show the component's page on the Astro dev
+    server (<code>/admin/components/&lt;folder&gt;/&lt;Name&gt;</code> in invites_web). It follows
+    the editor, reloads on every save, can show phone and desktop widths, and offers to start the
+    <b>Dev server</b> run configuration when the server isn't running.
+    </p>
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <toolWindow id="Astro Preview"
+                    anchor="right"
+                    icon="AllIcons.General.Web"
+                    factoryClass="com.confettifolk.preview.PreviewToolWindowFactory"/>
+    </extensions>
+</idea-plugin>
