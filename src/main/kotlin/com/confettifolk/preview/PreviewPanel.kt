@@ -9,12 +9,19 @@ import com.intellij.icons.AllIcons
 import com.intellij.ide.BrowserUtil
 import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.actionSystem.ActionGroup
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.ActionUpdateThread
+import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
+import com.intellij.openapi.editor.Document
+import com.intellij.openapi.editor.EditorFactory
+import com.intellij.openapi.editor.event.DocumentEvent
+import com.intellij.openapi.editor.event.DocumentListener
+import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.FileEditorManagerEvent
 import com.intellij.openapi.fileEditor.FileEditorManagerListener
@@ -43,9 +50,10 @@ import javax.swing.JPanel
 
 /**
  * The tool window's content: a toolbar, a notice line for problems, and IntelliJ's built-in
- * browser showing the dev server's preview of the component open in the editor. The page
- * reloads itself when a file is saved (Vite's hot reload), so the panel only changes page when
- * you switch to another component.
+ * browser showing the dev server's preview of the component open in the editor. By default it
+ * shows one example on its own (the fastest page, and the component alone); the Example menu
+ * switches example or shows them all. The page reloads itself when a file is saved (Vite's hot
+ * reload), and the panel saves component files as you type so that happens straight away.
  */
 class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, true), Disposable {
     private val settings = PropertiesComponent.getInstance(project)
@@ -60,9 +68,14 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
     }
 
     private var component: Component? = null
+    /** The current component's example names, from its preview page. */
+    private var examples: List<String> = emptyList()
+    /** The example shown for each component (by path): an index, or [ALL] for every example. */
+    private val chosen = mutableMapOf<String, Int>()
     private var following = true
     private var loadedUrl: String? = null
     private var waiting: ScheduledFuture<*>? = null
+    private val pendingSaves = mutableMapOf<Document, ScheduledFuture<*>>()
 
     private var baseUrl: String
         get() = settings.getValue(BASE_URL_KEY, DEFAULT_BASE_URL)
@@ -72,7 +85,23 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
         get() = Width.entries.firstOrNull { it.name == settings.getValue(WIDTH_KEY) } ?: Width.BOTH
         set(value) = settings.setValue(WIDTH_KEY, value.name, Width.BOTH.name)
 
-    private val url: String get() = ComponentPaths.previewUrl(baseUrl, component, width)
+    private var saveAsYouType: Boolean
+        get() = settings.getBoolean(SAVE_KEY, true)
+        set(value) = settings.setValue(SAVE_KEY, value, true)
+
+    private val example: Int
+        get() {
+            val c = component ?: return ALL
+            val index = chosen[c.path] ?: 0
+            return if (index == ALL || examples.isEmpty()) index.coerceAtLeast(ALL) else index.coerceIn(0, examples.size - 1)
+        }
+
+    private val url: String
+        get() {
+            val c = component
+            return if (c == null || example == ALL) ComponentPaths.previewUrl(baseUrl, c, width)
+            else ComponentPaths.exampleUrl(baseUrl, c, example)
+        }
 
     init {
         val body = JPanel(BorderLayout())
@@ -114,15 +143,21 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
                 }
             },
         )
-        FileEditorManager.getInstance(project).selectedFiles.firstOrNull()?.let { component = componentWithExamples(it.path) }
-        checkServerAndLoad()
+        EditorFactory.getInstance().eventMulticaster.addDocumentListener(
+            object : DocumentListener {
+                override fun documentChanged(event: DocumentEvent) = saveSoon(event.document)
+            },
+            this,
+        )
+        val open = FileEditorManager.getInstance(project).selectedFiles.firstOrNull()
+        if (open != null) follow(open.path) else checkServerAndLoad()
     }
 
     /** Switches to the component [filePath] belongs to, if it has examples to show. */
     private fun follow(filePath: String) {
         if (!following) return
         val found = ComponentPaths.componentFor(filePath) ?: return
-        if (componentWithExamples(filePath) == null) {
+        if (LocalFileSystem.getInstance().findFileByPath(found.examplesFile) == null) {
             showNotice("${found.name} has no ${found.name}.examples.ts yet, so there's nothing to preview.", null, null)
             return
         }
@@ -131,34 +166,55 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
             return
         }
         component = found
+        examples = emptyList()
         checkServerAndLoad()
     }
 
-    private fun componentWithExamples(filePath: String): Component? {
-        val found = ComponentPaths.componentFor(filePath) ?: return null
-        return found.takeIf { LocalFileSystem.getInstance().findFileByPath(it.examplesFile) != null }
-    }
-
-    /** Loads the preview, or explains that the dev server isn't running. */
+    /**
+     * Loads the preview, or explains that the dev server isn't running. Also reads the
+     * component's example names for the Example menu.
+     */
     private fun checkServerAndLoad(force: Boolean = false) {
-        val target = url
         val base = baseUrl
+        val c = component
         ApplicationManager.getApplication().executeOnPooledThread {
             val up = DevServer.isUp(base)
+            val names = if (up && c != null) {
+                DevServer.get(base, "/admin/components/${c.path}?panel")?.let { ComponentPaths.exampleNames(it, c) }
+            } else {
+                null
+            }
             ApplicationManager.getApplication().invokeLater({
-                if (project.isDisposed) return@invokeLater
-                if (up) {
-                    hideNotice()
-                    if (force || loadedUrl != target) {
-                        browser?.loadURL(target)
-                        loadedUrl = target
-                    }
-                } else {
+                if (project.isDisposed || c != component) return@invokeLater
+                if (!up) {
                     loadedUrl = null
                     showServerDown()
+                    return@invokeLater
+                }
+                if (names != null) examples = names
+                hideNotice()
+                val target = url
+                if (force || loadedUrl != target) {
+                    browser?.loadURL(target)
+                    loadedUrl = target
                 }
             }, ModalityState.any())
         }
+    }
+
+    /** Saves [document] a moment after typing stops, if it is part of the site's source. */
+    private fun saveSoon(document: Document) {
+        if (!saveAsYouType) return
+        val file = FileDocumentManager.getInstance().getFile(document) ?: return
+        if (!file.path.replace('\\', '/').contains("/src/")) return
+        if (project.basePath?.let { file.path.startsWith(it) } != true) return
+        pendingSaves.remove(document)?.cancel(false)
+        pendingSaves[document] = AppExecutorUtil.getAppScheduledExecutorService().schedule({
+            ApplicationManager.getApplication().invokeLater({
+                pendingSaves.remove(document)
+                if (!project.isDisposed) FileDocumentManager.getInstance().saveDocumentAsIs(document)
+            }, ModalityState.nonModal())
+        }, SAVE_DELAY_MS, TimeUnit.MILLISECONDS)
     }
 
     private fun showServerDown() {
@@ -187,8 +243,7 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
         val base = baseUrl
         waiting = AppExecutorUtil.getAppScheduledExecutorService().scheduleWithFixedDelay({
             tries++
-            val up = DevServer.isUp(base)
-            if (up || tries >= 60) {
+            if (DevServer.isUp(base) || tries >= 60) {
                 waiting?.cancel(false)
                 ApplicationManager.getApplication().invokeLater({
                     if (!project.isDisposed) checkServerAndLoad(force = true)
@@ -209,6 +264,35 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
         notice.isVisible = false
     }
 
+    private fun choose(index: Int) {
+        component?.let { chosen[it.path] = index }
+        checkServerAndLoad()
+    }
+
+    /** The Example menu: each example of the current component alone, or all of them. */
+    private inner class ExampleMenu : ActionGroup("Example", "Show one example, or all of them", AllIcons.Actions.PreviewDetails) {
+        init {
+            isPopup = true
+        }
+
+        override fun getChildren(e: AnActionEvent?): Array<AnAction> {
+            val choices = examples.mapIndexed { i, name -> ExampleChoice(name, i) } + ExampleChoice("All examples", ALL)
+            return choices.toTypedArray()
+        }
+
+        override fun update(e: AnActionEvent) {
+            e.presentation.isEnabled = component != null
+        }
+
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+    }
+
+    private inner class ExampleChoice(name: String, private val index: Int) : DumbAwareToggleAction(name) {
+        override fun isSelected(e: AnActionEvent) = example == index
+        override fun setSelected(e: AnActionEvent, state: Boolean) = choose(index)
+        override fun getActionUpdateThread() = ActionUpdateThread.EDT
+    }
+
     private fun createToolbar() = ActionManager.getInstance().createActionToolbar(
         "AstroPreview",
         DefaultActionGroup(
@@ -220,9 +304,10 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
                 }
                 override fun getActionUpdateThread() = ActionUpdateThread.EDT
             },
-            DefaultActionGroup("Width", true).apply {
-                templatePresentation.icon = AllIcons.Actions.PreviewDetails
-                templatePresentation.description = "Phone, desktop or both"
+            ExampleMenu(),
+            DefaultActionGroup("Width (All Examples)", true).apply {
+                templatePresentation.icon = AllIcons.Actions.SplitVertically
+                templatePresentation.description = "With all examples showing: phone, desktop or both"
                 for (option in Width.entries) {
                     add(object : DumbAwareToggleAction(option.label) {
                         override fun isSelected(e: AnActionEvent) = width == option
@@ -233,6 +318,17 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
                         override fun getActionUpdateThread() = ActionUpdateThread.EDT
                     })
                 }
+            },
+            object : DumbAwareToggleAction(
+                "Save as You Type",
+                "Save files under src/ as you type, so the preview updates without waiting for IntelliJ to save",
+                AllIcons.Actions.MenuSaveall,
+            ) {
+                override fun isSelected(e: AnActionEvent) = saveAsYouType
+                override fun setSelected(e: AnActionEvent, state: Boolean) {
+                    saveAsYouType = state
+                }
+                override fun getActionUpdateThread() = ActionUpdateThread.EDT
             },
             object : DumbAwareAction("Reload", "Load the preview again", AllIcons.Actions.Refresh) {
                 override fun actionPerformed(e: AnActionEvent) = checkServerAndLoad(force = true)
@@ -272,12 +368,17 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
 
     override fun dispose() {
         waiting?.cancel(false)
+        pendingSaves.values.forEach { it.cancel(false) }
+        pendingSaves.clear()
     }
 
     private companion object {
+        const val ALL = -1
+        const val SAVE_DELAY_MS = 300L
         const val DEFAULT_BASE_URL = "http://localhost:8788"
         const val DEV_SERVER_CONFIG = "Dev server"
         const val BASE_URL_KEY = "astroPreview.baseUrl"
         const val WIDTH_KEY = "astroPreview.width"
+        const val SAVE_KEY = "astroPreview.saveAsYouType"
     }
 }

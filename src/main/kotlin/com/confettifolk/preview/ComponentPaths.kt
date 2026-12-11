@@ -52,6 +52,28 @@ object ComponentPaths {
         return if (width == Width.BOTH) "$page?panel" else "$page?panel&only=${width.query}"
     }
 
+    /** The page for one example of [component] alone, filling the panel: index from 0. */
+    fun exampleUrl(baseUrl: String, component: Component, index: Int): String =
+        baseUrl.trimEnd('/') + "/admin/components/${component.path}/$index"
+
+    /**
+     * The example names listed on [component]'s preview page ([html]), in order. Each one is a
+     * link `<a href="/admin/components/<path>/<index>">Name</a>`.
+     */
+    fun exampleNames(html: String, component: Component): List<String> {
+        val link = Regex("""<a href="/admin/components/${Regex.escape(component.path)}/(\d+)"[^>]*>([^<]*)</a>""")
+        return link.findAll(html)
+            .map { it.groupValues[1].toInt() to unescape(it.groupValues[2].trim()) }
+            .distinctBy { it.first }
+            .sortedBy { it.first }
+            .map { it.second }
+            .toList()
+    }
+
+    private fun unescape(text: String) = text
+        .replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+        .replace("&#39;", "'").replace("&#x27;", "'").replace("&amp;", "&")
+
     enum class Width(val query: String, val label: String) {
         BOTH("", "Phone and desktop"),
         PHONE("phone", "Phone only"),

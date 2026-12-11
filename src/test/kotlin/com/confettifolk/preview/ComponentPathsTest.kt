@@ -66,4 +66,20 @@ class ComponentPathsTest {
             ComponentPaths.previewUrl("http://localhost:8788", null, Width.BOTH),
         )
     }
+
+    @Test
+    fun exampleNamesFromThePreviewPage() {
+        val c = ComponentPaths.componentFor("$root/src/components/invite/Envelope.astro")!!
+        val html = """
+            <h2 class="astro-x"><a href="/admin/components/invite/Envelope/0" class="astro-vkmuf4ol">Sample</a></h2>
+            <iframe src="/admin/components/invite/Envelope/0"></iframe>
+            <h2><a href="/admin/components/invite/Envelope/1" class="astro-vkmuf4ol">Seal &amp; a note</a></h2>
+            <a href="/admin/components/invite/EnvelopeFace/0">Not this one</a>
+        """
+        assertEquals(listOf("Sample", "Seal & a note"), ComponentPaths.exampleNames(html, c))
+        assertEquals(
+            "http://localhost:8788/admin/components/invite/Envelope/1",
+            ComponentPaths.exampleUrl("http://localhost:8788/", c, 1),
+        )
+    }
 }

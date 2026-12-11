@@ -7,6 +7,8 @@ import org.junit.Test
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import com.sun.net.httpserver.HttpServer
+import org.junit.Assert.assertEquals
 
 class DevServerTest {
     @Test
@@ -38,5 +40,23 @@ class DevServerTest {
     @Test
     fun badAddress() {
         assertFalse(DevServer.isUp("not a url"))
+    }
+
+    @Test
+    fun getsAPage() {
+        val server = HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0)
+        server.createContext("/admin/components/ui/Button") { exchange ->
+            val body = "hello ${exchange.requestURI.query}".toByteArray()
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            val base = "http://localhost:${server.address.port}"
+            assertEquals("hello panel", DevServer.get(base, "/admin/components/ui/Button?panel"))
+            assertEquals(null, DevServer.get(base, "/missing"))
+        } finally {
+            server.stop(0)
+        }
     }
 }
