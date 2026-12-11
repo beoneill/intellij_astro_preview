@@ -29,7 +29,7 @@ kotlin {
     jvmToolchain(21)
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_21)
-        // The Kotlin that IntelliJ 2025.3 runs with: don't use newer language features.
+        // The Kotlin that IntelliJ 2026.1 runs with: don't use newer language features.
         apiVersion.set(KotlinVersion.KOTLIN_2_2)
         languageVersion.set(KotlinVersion.KOTLIN_2_2)
     }

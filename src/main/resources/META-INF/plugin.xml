@@ -13,6 +13,9 @@
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
+    <!-- The built-in browser. Since 2026.2 it is its own module, and a plugin that uses it
+         without declaring it fails with NoClassDefFoundError: JBCefBrowser. -->
+    <depends>com.intellij.modules.jcef</depends>
 
     <extensions defaultExtensionNs="com.intellij">
         <toolWindow id="Astro Preview"

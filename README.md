@@ -54,7 +54,7 @@ Code, in `src/main/kotlin/com/confettifolk/preview/`:
 - `DevServer.kt`: asks whether the dev server answers.
 - `PreviewToolWindowFactory.kt` and `src/main/resources/META-INF/plugin.xml`: registration.
 
-It is built against IntelliJ 2025.3 (`platformVersion` in `gradle.properties`) with no upper
+It is built against IntelliJ 2026.1 (`platformVersion` in `gradle.properties`) with no upper
 version limit, so new IntelliJ releases keep loading it. CI runs `verifyPlugin` against recent
 releases; if one reports an API problem, fix it and bump `pluginVersion`. Bump `pluginVersion`
 for every zip you install, so IntelliJ treats it as an update.
