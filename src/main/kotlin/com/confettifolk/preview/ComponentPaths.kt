@@ -44,6 +44,49 @@ object ComponentPaths {
         return Component(previewPath, name, "$dir$name.examples.ts")
     }
 
+    /** A page under `src/pages/`: its route with Astro's `[param]` parts still in it. */
+    data class Page(
+        /** e.g. `/design/[eventId]/invite`, or `/` for `index.astro`. */
+        val route: String,
+    ) {
+        /** The names of the route's `[param]` and `[...param]` parts, in order. */
+        val params: List<String>
+            get() = PARAM.findAll(route).map { it.groupValues[1] }.toList()
+
+        /** The URL path with each parameter filled from [values]; null if one is missing. */
+        fun fill(values: (String) -> String?): String? {
+            var missing = false
+            val path = PARAM.replace(route) { match ->
+                values(match.groupValues[1])?.trim('/')?.takeIf { it.isNotEmpty() } ?: run {
+                    missing = true
+                    ""
+                }
+            }
+            return if (missing) null else path
+        }
+    }
+
+    private const val PAGES = "/src/pages/"
+    private val PARAM = Regex("""\[(?:\.\.\.)?([^\]]+)\]""")
+    private val PAGE_EXTENSIONS = listOf(".astro", ".md", ".mdx", ".html")
+
+    /**
+     * The page [filePath] is, or null when it isn't one: outside `src/pages/`, an endpoint
+     * (`.ts`/`.js`, which answers with data rather than a page), or a file Astro ignores
+     * (its name or a folder starting with `_`).
+     */
+    fun pageFor(filePath: String): Page? {
+        val path = filePath.replace('\\', '/')
+        val at = path.lastIndexOf(PAGES)
+        if (at < 0) return null
+        val relative = path.substring(at + PAGES.length)
+        val extension = PAGE_EXTENSIONS.firstOrNull { relative.endsWith(it) } ?: return null
+        val parts = relative.removeSuffix(extension).split('/')
+        if (parts.any { it.startsWith("_") }) return null
+        val segments = if (parts.last() == "index") parts.dropLast(1) else parts
+        return Page("/" + segments.joinToString("/"))
+    }
+
     /** The preview page URL for [component] at [baseUrl], showing [width] frames. */
     fun previewUrl(baseUrl: String, component: Component?, width: Width): String {
         val base = baseUrl.trimEnd('/') + "/admin/components"

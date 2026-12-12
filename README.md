@@ -30,14 +30,21 @@ The toolbar:
 | Example | Which example to show on its own (the first, to start with), or all of them. |
 | Width (All Examples) | With all examples showing: phone and desktop frames, or just one. |
 | Save as You Type | On (the default): files under `src/` are saved 0.3 s after you stop typing, so the preview updates straight away. Off: it updates when IntelliJ saves. |
+| Page Parameters… | For a page with `[params]` in its route: the values to fill them with. |
 | Reload | Loads the page again (after restarting the dev server, say). |
 | Open in Browser | The same page in your normal browser. |
 | Developer Tools | Chrome DevTools for the preview, for checking CSS. |
 | Dev Server Address… | If the dev server isn't on `http://localhost:8788`. |
 
+**Pages too.** Open a page under `src/pages/` (`index.astro`, `design/[eventId]/invite.astro`…)
+and the panel shows that page from the dev server. A route with parameters asks once for each
+value (an event ID, say) and remembers it; **Page Parameters…** changes them. Endpoints
+(`.ts`) and files Astro ignores (`_name`) are skipped. Any other file, such as a layout or a
+script, leaves the panel showing what it was showing.
+
 A file counts as a component's when it is `src/components/<folder>/<Name>.astro`, or that
 component's `.examples.ts`, `.browser.ts` or `.browser.js`. A component without a
-`<Name>.examples.ts` has no preview page; the panel says so.
+`<Name>.examples.ts` has no preview page; the panel says so instead of showing the last one.
 
 One example alone is the quickest view: one page for the dev server to draw, filling the panel's
 width. All examples draw each one twice (phone and desktop) unless Width says otherwise.

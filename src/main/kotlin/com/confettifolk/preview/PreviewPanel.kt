@@ -1,6 +1,7 @@
 package com.confettifolk.preview
 
 import com.confettifolk.preview.ComponentPaths.Component
+import com.confettifolk.preview.ComponentPaths.Page
 import com.confettifolk.preview.ComponentPaths.Width
 import com.intellij.execution.ProgramRunnerUtil
 import com.intellij.execution.RunManager
@@ -50,9 +51,10 @@ import javax.swing.JPanel
 
 /**
  * The tool window's content: a toolbar, a notice line for problems, and IntelliJ's built-in
- * browser showing the dev server's preview of the component open in the editor. By default it
- * shows one example on its own (the fastest page, and the component alone); the Example menu
- * switches example or shows them all. The page reloads itself when a file is saved (Vite's hot
+ * browser showing what the file open in the editor draws. For a component it shows one example
+ * on its own (the fastest page, and the component alone); the Example menu switches example or
+ * shows them all. For a page under src/pages it shows that page, asking once for any route
+ * parameter (`[eventId]`). The page reloads itself when a file is saved (Vite's hot
  * reload), and the panel saves component files as you type so that happens straight away.
  */
 class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, true), Disposable {
@@ -68,6 +70,8 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
     }
 
     private var component: Component? = null
+    /** The page shown, when the open file is a page rather than a component. */
+    private var page: Page? = null
     /** The current component's example names, from its preview page. */
     private var examples: List<String> = emptyList()
     /** The example shown for each component (by path): an index, or [ALL] for every example. */
@@ -96,8 +100,10 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
             return if (index == ALL || examples.isEmpty()) index.coerceAtLeast(ALL) else index.coerceIn(0, examples.size - 1)
         }
 
-    private val url: String
+    /** What to load, or null for a page whose route parameters aren't all set yet. */
+    private val url: String?
         get() {
+            page?.let { p -> return p.fill { settings.getValue(paramKey(it)) }?.let { baseUrl.trimEnd('/') + it } }
             val c = component
             return if (c == null || example == ALL) ComponentPaths.previewUrl(baseUrl, c, width)
             else ComponentPaths.exampleUrl(baseUrl, c, example)
@@ -153,22 +159,71 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
         if (open != null) follow(open.path) else checkServerAndLoad()
     }
 
-    /** Switches to the component [filePath] belongs to, if it has examples to show. */
+    /**
+     * Switches to what [filePath] draws: its component, or its page. Any other file (a script,
+     * a layout, styles) leaves the panel as it is.
+     */
     private fun follow(filePath: String) {
         if (!following) return
-        val found = ComponentPaths.componentFor(filePath) ?: return
-        if (LocalFileSystem.getInstance().findFileByPath(found.examplesFile) == null) {
-            showNotice("${found.name} has no ${found.name}.examples.ts yet, so there's nothing to preview.", null, null)
+        val found = ComponentPaths.componentFor(filePath)
+        if (found != null) {
+            if (LocalFileSystem.getInstance().findFileByPath(found.examplesFile) == null) {
+                component = null
+                page = null
+                showMessage(
+                    "${found.name} has no examples yet",
+                    "Add <code>${found.name}.examples.ts</code> next to <code>${found.name}.astro</code> " +
+                        "(copy one of the others) and it shows here.",
+                )
+                return
+            }
+            if (found == component && page == null && loadedUrl == url) {
+                hideNotice()
+                return
+            }
+            component = found
+            page = null
+            examples = emptyList()
+            checkServerAndLoad()
             return
         }
-        if (found == component && loadedUrl == url) {
-            hideNotice()
-            return
-        }
-        component = found
-        examples = emptyList()
+        val foundPage = ComponentPaths.pageFor(filePath) ?: return
+        if (foundPage == page && loadedUrl == url) return
+        component = null
+        page = foundPage
         checkServerAndLoad()
     }
+
+    /** Shows a short message in the browser instead of a page. */
+    private fun showMessage(title: String, html: String) {
+        hideNotice()
+        loadedUrl = null
+        browser?.loadHTML(
+            """<!doctype html><html><body style="font: 13px/1.5 -apple-system, system-ui, sans-serif;
+                color: #6b645a; background: #faf8f3; margin: 0; padding: 24px">
+                <p style="font-weight: 600; color: #2b2824; margin: 0 0 6px">$title</p><p style="margin: 0">$html</p>
+                </body></html>""",
+        )
+    }
+
+    /** Asks for the value of each of the current page's route parameters, e.g. an event ID. */
+    private fun askForParams(): Boolean {
+        val p = page ?: return false
+        for (name in p.params) {
+            val entered = Messages.showInputDialog(
+                project,
+                "Value for [$name] in ${p.route}:",
+                "Page Parameter",
+                null,
+                settings.getValue(paramKey(name), ""),
+                null,
+            ) ?: return false
+            settings.setValue(paramKey(name), entered.trim())
+        }
+        return true
+    }
+
+    private fun paramKey(name: String) = "$PARAM_KEY_PREFIX$name"
 
     /**
      * Loads the preview, or explains that the dev server isn't running. Also reads the
@@ -177,6 +232,15 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
     private fun checkServerAndLoad(force: Boolean = false) {
         val base = baseUrl
         val c = component
+        val p = page
+        if (p != null && url == null) {
+            val names = p.params.joinToString(", ") { "[$it]" }
+            showMessage("${p.route} needs a value for $names", "Choose one with the link above, for example an event ID from the test bench.")
+            showNotice("This page needs $names.", "Set ${p.params.joinToString(", ")}…") {
+                if (askForParams()) checkServerAndLoad(force = true)
+            }
+            return
+        }
         ApplicationManager.getApplication().executeOnPooledThread {
             val up = DevServer.isUp(base)
             val names = if (up && c != null) {
@@ -185,7 +249,7 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
                 null
             }
             ApplicationManager.getApplication().invokeLater({
-                if (project.isDisposed || c != component) return@invokeLater
+                if (project.isDisposed || c != component || p != page) return@invokeLater
                 if (!up) {
                     loadedUrl = null
                     showServerDown()
@@ -193,7 +257,7 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
                 }
                 if (names != null) examples = names
                 hideNotice()
-                val target = url
+                val target = url ?: return@invokeLater
                 if (force || loadedUrl != target) {
                     browser?.loadURL(target)
                     loadedUrl = target
@@ -281,7 +345,7 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
         }
 
         override fun update(e: AnActionEvent) {
-            e.presentation.isEnabled = component != null
+            e.presentation.isEnabled = component != null && page == null
         }
 
         override fun getActionUpdateThread() = ActionUpdateThread.EDT
@@ -330,12 +394,23 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
                 }
                 override fun getActionUpdateThread() = ActionUpdateThread.EDT
             },
+            object : DumbAwareAction("Page Parameters…", "Values for the page's [params], such as the event ID", AllIcons.Actions.Edit) {
+                override fun actionPerformed(e: AnActionEvent) {
+                    if (askForParams()) checkServerAndLoad(force = true)
+                }
+                override fun update(e: AnActionEvent) {
+                    e.presentation.isEnabled = page?.params?.isNotEmpty() == true
+                }
+                override fun getActionUpdateThread() = ActionUpdateThread.EDT
+            },
             object : DumbAwareAction("Reload", "Load the preview again", AllIcons.Actions.Refresh) {
                 override fun actionPerformed(e: AnActionEvent) = checkServerAndLoad(force = true)
                 override fun getActionUpdateThread() = ActionUpdateThread.EDT
             },
             object : DumbAwareAction("Open in Browser", "Open this preview in your browser", AllIcons.General.Web) {
-                override fun actionPerformed(e: AnActionEvent) = BrowserUtil.browse(url)
+                override fun actionPerformed(e: AnActionEvent) {
+                    url?.let { BrowserUtil.browse(it) }
+                }
                 override fun getActionUpdateThread() = ActionUpdateThread.EDT
             },
             object : DumbAwareAction("Developer Tools", "Inspect the preview's HTML and CSS", AllIcons.Actions.StartDebugger) {
@@ -380,5 +455,6 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
         const val BASE_URL_KEY = "astroPreview.baseUrl"
         const val WIDTH_KEY = "astroPreview.width"
         const val SAVE_KEY = "astroPreview.saveAsYouType"
+        const val PARAM_KEY_PREFIX = "astroPreview.param."
     }
 }

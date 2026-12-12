@@ -82,4 +82,28 @@ class ComponentPathsTest {
             ComponentPaths.exampleUrl("http://localhost:8788/", c, 1),
         )
     }
+
+    @Test
+    fun pages() {
+        assertEquals("/", ComponentPaths.pageFor("$root/src/pages/index.astro")?.route)
+        assertEquals("/admin/bench", ComponentPaths.pageFor("$root/src/pages/admin/bench.astro")?.route)
+        assertEquals("/design", ComponentPaths.pageFor("$root/src/pages/design/index.astro")?.route)
+        assertEquals("/404", ComponentPaths.pageFor("$root/src/pages/404.astro")?.route)
+        val invite = ComponentPaths.pageFor("$root/src/pages/design/[eventId]/invite.astro")!!
+        assertEquals("/design/[eventId]/invite", invite.route)
+        assertEquals(listOf("eventId"), invite.params)
+        assertEquals("/design/ev_1/invite", invite.fill { if (it == "eventId") "ev_1" else null })
+        assertNull(invite.fill { null })
+        val rest = ComponentPaths.pageFor("$root/src/pages/admin/components/[...path].astro")!!
+        assertEquals(listOf("path"), rest.params)
+        assertEquals("/admin/components/ui/Button", rest.fill { "ui/Button" })
+    }
+
+    @Test
+    fun filesThatAreNotPages() {
+        assertNull(ComponentPaths.pageFor("$root/src/pages/design/new.ts"))
+        assertNull(ComponentPaths.pageFor("$root/src/pages/_helpers/thing.astro"))
+        assertNull(ComponentPaths.pageFor("$root/src/components/ui/Button.astro"))
+        assertNull(ComponentPaths.pageFor("$root/src/layouts/Base.astro"))
+    }
 }
