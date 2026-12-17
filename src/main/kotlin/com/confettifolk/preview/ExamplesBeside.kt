@@ -9,6 +9,7 @@ import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.FileEditorManagerEvent
 import com.intellij.openapi.fileEditor.FileEditorManagerListener
 import com.intellij.openapi.fileEditor.ex.FileEditorManagerEx
+import com.intellij.openapi.fileEditor.impl.FileEditorOpenOptions
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.LocalFileSystem
@@ -43,7 +44,7 @@ object ExamplesBeside {
         val showing = manager.windows.firstOrNull { it != current && it.isFileOpen(examples) }
         val other = showing ?: manager.windows.firstOrNull { it != current }
         if (other != null) {
-            manager.openFileWithProviders(examples, false, other)
+            manager.openFile(examples, other, FileEditorOpenOptions(requestFocus = false, reuseOpen = true))
             return
         }
         current.split(SwingConstants.HORIZONTAL, true, examples, false)
