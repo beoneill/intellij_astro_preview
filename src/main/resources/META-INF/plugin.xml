@@ -23,4 +23,19 @@
                     icon="AllIcons.General.Web"
                     factoryClass="com.confettifolk.preview.PreviewToolWindowFactory"/>
     </extensions>
+
+    <projectListeners>
+        <listener class="com.confettifolk.preview.ExamplesBesideListener"
+                  topic="com.intellij.openapi.fileEditor.FileEditorManagerListener"/>
+    </projectListeners>
+
+    <actions>
+        <action id="AstroPreview.OpenExamplesBeside"
+                class="com.confettifolk.preview.OpenExamplesBesideAction"
+                text="Open Examples Beside"
+                description="Open this component's .examples.ts in the split to the right">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
+    </actions>
 </idea-plugin>

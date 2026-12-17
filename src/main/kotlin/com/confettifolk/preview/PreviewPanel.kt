@@ -370,7 +370,7 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
             },
             ExampleMenu(),
             DefaultActionGroup("Width (All Examples)", true).apply {
-                templatePresentation.icon = AllIcons.Actions.SplitVertically
+                templatePresentation.icon = AllIcons.Actions.PreviewDetailsVertically
                 templatePresentation.description = "With all examples showing: phone, desktop or both"
                 for (option in Width.entries) {
                     add(object : DumbAwareToggleAction(option.label) {
@@ -382,6 +382,15 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
                         override fun getActionUpdateThread() = ActionUpdateThread.EDT
                     })
                 }
+            },
+            object : DumbAwareToggleAction(
+                "Open Examples Beside",
+                "Opening a component's .astro file also opens its .examples.ts in the split to the right",
+                AllIcons.Actions.SplitVertically,
+            ) {
+                override fun isSelected(e: AnActionEvent) = ExamplesBeside.isAutomatic(project)
+                override fun setSelected(e: AnActionEvent, state: Boolean) = ExamplesBeside.setAutomatic(project, state)
+                override fun getActionUpdateThread() = ActionUpdateThread.EDT
             },
             object : DumbAwareToggleAction(
                 "Save as You Type",
