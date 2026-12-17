@@ -9,7 +9,6 @@ import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.FileEditorManagerEvent
 import com.intellij.openapi.fileEditor.FileEditorManagerListener
 import com.intellij.openapi.fileEditor.ex.FileEditorManagerEx
-import com.intellij.openapi.fileEditor.impl.FileEditorOpenOptions
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.LocalFileSystem
@@ -44,7 +43,14 @@ object ExamplesBeside {
         val showing = manager.windows.firstOrNull { it != current && it.isFileOpen(examples) }
         val other = showing ?: manager.windows.firstOrNull { it != current }
         if (other != null) {
-            manager.openFile(examples, other, FileEditorOpenOptions(requestFocus = false, reuseOpen = true))
+            // Open it there by making that split current for a moment (public API only), then
+            // hand "current" back to the .astro's split; the keyboard focus never moves.
+            manager.currentWindow = other
+            try {
+                manager.openFile(examples, false, true)
+            } finally {
+                manager.currentWindow = current
+            }
             return
         }
         current.split(SwingConstants.HORIZONTAL, true, examples, false)
