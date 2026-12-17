@@ -13,6 +13,7 @@ import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VirtualFile
+import javax.swing.JComponent
 import javax.swing.SwingConstants
 
 /**
@@ -64,17 +65,22 @@ object ExamplesBeside {
 
     /** The split whose left edge is nearest the right edge of [home], at the same height. */
     private fun rightOf(home: EditorWindow, windows: List<EditorWindow>): EditorWindow? {
-        val a = home.component
-        if (!a.isShowing) return null
+        val a = shown(home) ?: return null
         val at = a.locationOnScreen
         val edge = at.x + a.width
-        return windows.filter { it != home && it.component.isShowing }
-            .filter { w ->
-                val p = w.component.locationOnScreen
-                p.x >= edge - 4 && p.y < at.y + a.height && p.y + w.component.height > at.y
+        return windows.filter { it != home }
+            .mapNotNull { w -> shown(w)?.let { w to it } }
+            .filter { (_, c) ->
+                val p = c.locationOnScreen
+                p.x >= edge - 4 && p.y < at.y + a.height && p.y + c.height > at.y
             }
-            .minByOrNull { it.component.locationOnScreen.x }
+            .minByOrNull { (_, c) -> c.locationOnScreen.x }
+            ?.first
     }
+
+    /** The on-screen component of the tab selected in [window], if it is showing. */
+    private fun shown(window: EditorWindow): JComponent? =
+        window.selectedComposite?.component?.takeIf { it.isShowing }
 }
 
 /**
