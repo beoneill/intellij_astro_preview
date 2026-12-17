@@ -1,0 +1,22 @@
+# Gradle and build output
+.gradle/
+build/
+.kotlin/
+# IntelliJ's sandbox IDE for runIde
+.intellijPlatform/
+
+# JetBrains IDEs (IntelliJ IDEA)
+# Personal IDE state stays local; only the shared settings listed below are committed.
+.idea/*
+!.idea/vcs.xml
+!.idea/codeStyles/
+!.idea/inspectionProfiles/
+!.idea/runConfigurations/
+*.iml
+*.ipr
+*.iws
+out/
+
+# OS files
+.DS_Store
+Thumbs.db
