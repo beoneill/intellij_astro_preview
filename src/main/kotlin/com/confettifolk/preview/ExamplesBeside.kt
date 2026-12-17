@@ -6,9 +6,9 @@ import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.fileEditor.FileEditorManager
-import com.intellij.openapi.fileEditor.FileEditorManagerEvent
 import com.intellij.openapi.fileEditor.FileEditorManagerListener
 import com.intellij.openapi.fileEditor.ex.FileEditorManagerEx
+import com.intellij.openapi.fileEditor.impl.EditorWindow
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.LocalFileSystem
@@ -35,39 +35,59 @@ object ExamplesBeside {
         return LocalFileSystem.getInstance().findFileByPath(component.examplesFile)
     }
 
-    /** Shows [examples] in another editor split, making a vertical one if there is only one. */
-    fun open(project: Project, examples: VirtualFile) {
+    /**
+     * Shows [examples] in the editor split to the right of [astro]'s split: the one beside it
+     * if there is one, otherwise a new vertical split. Leaves it alone if it is already open in
+     * any split (unless [force]), and never moves the keyboard focus.
+     */
+    fun open(project: Project, astro: VirtualFile, examples: VirtualFile, force: Boolean = false) {
         val manager = FileEditorManagerEx.getInstanceEx(project)
-        val current = manager.currentWindow ?: return
-        // Already showing in another split: just bring its tab forward there.
-        val showing = manager.windows.firstOrNull { it != current && it.isFileOpen(examples) }
-        val other = showing ?: manager.windows.firstOrNull { it != current }
-        if (other != null) {
-            // Open it there by making that split current for a moment (public API only), then
-            // hand "current" back to the .astro's split; the keyboard focus never moves.
-            manager.currentWindow = other
-            try {
-                manager.openFile(examples, false, true)
-            } finally {
-                manager.currentWindow = current
-            }
+        if (!force && manager.windows.any { it.isFileOpen(examples) }) return
+        val home = manager.windows.firstOrNull { it.isFileOpen(astro) && it.selectedFile == astro }
+            ?: manager.currentWindow
+            ?: return
+        val right = rightOf(home, manager.windows.toList())
+        if (right == null) {
+            home.split(SwingConstants.HORIZONTAL, true, examples, false)
             return
         }
-        current.split(SwingConstants.HORIZONTAL, true, examples, false)
+        // Open it there by making that split current for a moment (public API only), then hand
+        // "current" straight back; the keyboard focus never moves.
+        val before = manager.currentWindow
+        manager.currentWindow = right
+        try {
+            manager.openFile(examples, false, true)
+        } finally {
+            manager.currentWindow = before
+        }
+    }
+
+    /** The split whose left edge is nearest the right edge of [home], at the same height. */
+    private fun rightOf(home: EditorWindow, windows: List<EditorWindow>): EditorWindow? {
+        val a = home.component
+        if (!a.isShowing) return null
+        val at = a.locationOnScreen
+        val edge = at.x + a.width
+        return windows.filter { it != home && it.component.isShowing }
+            .filter { w ->
+                val p = w.component.locationOnScreen
+                p.x >= edge - 4 && p.y < at.y + a.height && p.y + w.component.height > at.y
+            }
+            .minByOrNull { it.component.locationOnScreen.x }
     }
 }
 
-/** Opens the examples beside a component whenever a component's `.astro` file is selected. */
+/**
+ * Opens the examples beside a component when its `.astro` file is opened. Only on opening, not
+ * on every tab switch, so moving between open files never moves other files around.
+ */
 class ExamplesBesideListener(private val project: Project) : FileEditorManagerListener {
-    override fun selectionChanged(event: FileEditorManagerEvent) {
-        val astro = event.newFile ?: return
+    override fun fileOpened(source: FileEditorManager, file: VirtualFile) {
         if (!ExamplesBeside.isAutomatic(project)) return
-        val examples = ExamplesBeside.examplesFor(astro) ?: return
-        // After this selection change has finished, never inside it.
+        val examples = ExamplesBeside.examplesFor(file) ?: return
+        // After IntelliJ has finished opening it (and any click that opened it), never inside.
         ApplicationManager.getApplication().invokeLater({
-            if (project.isDisposed) return@invokeLater
-            if (FileEditorManager.getInstance(project).selectedFiles.firstOrNull() != astro) return@invokeLater
-            ExamplesBeside.open(project, examples)
+            if (!project.isDisposed && source.isFileOpen(file)) ExamplesBeside.open(project, file, examples)
         }, project.disposed)
     }
 }
@@ -77,7 +97,7 @@ class OpenExamplesBesideAction : DumbAwareAction() {
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
         val file = e.getData(CommonDataKeys.VIRTUAL_FILE) ?: return
-        ExamplesBeside.examplesFor(file)?.let { ExamplesBeside.open(project, it) }
+        ExamplesBeside.examplesFor(file)?.let { ExamplesBeside.open(project, file, it, force = true) }
     }
 
     override fun update(e: AnActionEvent) {
