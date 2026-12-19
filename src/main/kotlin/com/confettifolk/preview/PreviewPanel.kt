@@ -89,6 +89,10 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
         get() = Width.entries.firstOrNull { it.name == settings.getValue(WIDTH_KEY) } ?: Width.BOTH
         set(value) = settings.setValue(WIDTH_KEY, value.name, Width.BOTH.name)
 
+    private var boxModel: Boolean
+        get() = settings.getBoolean(BOX_MODEL_KEY, false)
+        set(value) = settings.setValue(BOX_MODEL_KEY, value, false)
+
     private var saveAsYouType: Boolean
         get() = settings.getBoolean(SAVE_KEY, true)
         set(value) = settings.setValue(SAVE_KEY, value, true)
@@ -123,6 +127,10 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
             Disposer.register(this, browser)
             body.add(browser.component, BorderLayout.CENTER)
             browser.jbCefClient.addLoadHandler(object : CefLoadHandlerAdapter() {
+                override fun onLoadEnd(cefBrowser: CefBrowser?, frame: CefFrame?, httpStatusCode: Int) {
+                    if (frame?.isMain == true) applyBoxModel()
+                }
+
                 override fun onLoadError(
                     cefBrowser: CefBrowser?,
                     frame: CefFrame?,
@@ -266,6 +274,15 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
         }
     }
 
+    /**
+     * Installs the box model overlay in the page (it is safe to run again) and turns it on or
+     * off to match the toolbar toggle.
+     */
+    private fun applyBoxModel() {
+        val b = browser ?: return
+        b.cefBrowser.executeJavaScript("$BOX_MODEL_SCRIPT\n;window.__astroBoxModel.set($boxModel);", b.cefBrowser.url, 0)
+    }
+
     /** Saves [document] a moment after typing stops, if it is part of the site's source. */
     private fun saveSoon(document: Document) {
         if (!saveAsYouType) return
@@ -370,7 +387,7 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
             },
             ExampleMenu(),
             DefaultActionGroup("Width (All Examples)", true).apply {
-                templatePresentation.icon = AllIcons.Actions.SplitVertically
+                templatePresentation.icon = AllIcons.Actions.PreviewDetailsVertically
                 templatePresentation.description = "With all examples showing: phone, desktop or both"
                 for (option in Width.entries) {
                     add(object : DumbAwareToggleAction(option.label) {
@@ -382,6 +399,31 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
                         override fun getActionUpdateThread() = ActionUpdateThread.EDT
                     })
                 }
+            },
+            object : DumbAwareToggleAction(
+                "Open Examples Beside",
+                "Opening a component's .astro file also opens its .examples.ts in the split to the right",
+                AllIcons.Actions.SplitVertically,
+            ) {
+                override fun isSelected(e: AnActionEvent) = ExamplesBeside.isAutomatic(project)
+                override fun setSelected(e: AnActionEvent, state: Boolean) = ExamplesBeside.setAutomatic(project, state)
+                override fun getActionUpdateThread() = ActionUpdateThread.EDT
+            },
+            object : DumbAwareToggleAction(
+                "Box Model",
+                "Hover an element to see its margin, border and padding, as in Chrome's inspector",
+                AllIcons.Graph.Grid,
+            ) {
+                override fun isSelected(e: AnActionEvent) = boxModel
+                override fun setSelected(e: AnActionEvent, state: Boolean) {
+                    boxModel = state
+                    applyBoxModel()
+                }
+                override fun update(e: AnActionEvent) {
+                    super.update(e)
+                    e.presentation.isEnabled = browser != null
+                }
+                override fun getActionUpdateThread() = ActionUpdateThread.EDT
             },
             object : DumbAwareToggleAction(
                 "Save as You Type",
@@ -456,5 +498,9 @@ class PreviewPanel(private val project: Project) : SimpleToolWindowPanel(true, t
         const val WIDTH_KEY = "astroPreview.width"
         const val SAVE_KEY = "astroPreview.saveAsYouType"
         const val PARAM_KEY_PREFIX = "astroPreview.param."
+        const val BOX_MODEL_KEY = "astroPreview.boxModel"
+        val BOX_MODEL_SCRIPT: String by lazy {
+            checkNotNull(PreviewPanel::class.java.getResource("/astro-preview/box-model.js")) { "box-model.js missing" }.readText()
+        }
     }
 }

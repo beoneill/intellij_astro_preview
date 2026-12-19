@@ -29,6 +29,8 @@ The toolbar:
 | Follow Editor | On: the panel shows whichever component's file is open. Off: it stays put. |
 | Example | Which example to show on its own (the first, to start with), or all of them. |
 | Width (All Examples) | With all examples showing: phone and desktop frames, or just one. |
+| Open Examples Beside | On (the default): opening a component's `.astro` file also opens its `.examples.ts` in the split to the right of it (a new split if there's none), unless it's already open somewhere. Only when the file is first opened, never when switching tabs. Focus stays on the `.astro`. Also in the editor's right-click menu and Tools, for a one-off. |
+| Box Model | Off by default. While on, hovering an element shades its margin (orange), border (yellow), padding (green) and content (blue), as Chrome's inspector does, with a label giving its size and spacing. Works in the All examples view too. |
 | Save as You Type | On (the default): files under `src/` are saved 0.3 s after you stop typing, so the preview updates straight away. Off: it updates when IntelliJ saves. |
 | Page Parameters… | For a page with `[params]` in its route: the values to fill them with. |
 | Reload | Loads the page again (after restarting the dev server, say). |
